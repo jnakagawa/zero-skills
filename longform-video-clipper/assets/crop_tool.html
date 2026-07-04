@@ -1,0 +1,124 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clip Crop Tool</title>
+<style>
+  :root{--green:#2e9e3a}
+  *{box-sizing:border-box}
+  body{margin:0;background:#0a0a0a;color:#e5e5e5;font-family:-apple-system,Inter,system-ui,sans-serif}
+  header{padding:12px 18px;border-bottom:1px solid #222;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+  h1{font-size:15px;margin:0;font-weight:700;letter-spacing:.5px}
+  .crop{font-family:ui-monospace,Menlo,monospace;font-size:20px;color:var(--green);background:#111;padding:6px 12px;border-radius:8px;user-select:all}
+  button{background:var(--green);color:#000;border:0;padding:8px 14px;border-radius:8px;font-weight:700;cursor:pointer}
+  button.sec{background:#222;color:#e5e5e5}
+  .wrap{display:flex;gap:20px;padding:18px;flex-wrap:wrap}
+  #stage{position:relative;flex:0 0 auto;line-height:0;cursor:crosshair;touch-action:none}
+  #stage img{display:block;max-width:min(72vw,1100px);height:auto;user-select:none;-webkit-user-drag:none}
+  #mask{position:absolute;inset:0;pointer-events:none}
+  #box{position:absolute;border:2px solid var(--green);box-shadow:0 0 0 9999px rgba(0,0,0,.55);cursor:move}
+  .h{position:absolute;width:16px;height:16px;background:var(--green);border-radius:50%}
+  .h.br{right:-9px;bottom:-9px;cursor:nwse-resize}
+  .side{flex:1 1 300px;min-width:280px}
+  .prev{border:1px solid #333;border-radius:10px;overflow:hidden;width:270px;height:480px;background:#000;position:relative}
+  .prev .sq{position:absolute;left:0;right:0;top:90px;height:270px;overflow:hidden}
+  .prev canvas{position:absolute}
+  .prev .bar{position:absolute;left:0;right:0;height:90px;background:#0a0a0a;display:flex;align-items:center;justify-content:center;font-size:11px;color:#888}
+  .prev .bar.t{top:0}.prev .bar.b{bottom:0}
+  label{display:block;font-size:12px;color:#888;margin:10px 0 3px}
+  input[type=number]{width:90px;background:#111;border:1px solid #333;color:#e5e5e5;padding:6px;border-radius:6px;font-family:ui-monospace,monospace}
+  .row{display:flex;gap:12px;flex-wrap:wrap}
+  .hint{font-size:12px;color:#777;line-height:1.5;margin-top:14px;max-width:420px}
+  kbd{background:#222;border-radius:4px;padding:1px 5px;font-size:11px}
+</style></head>
+<body>
+<header>
+  <h1>CLIP CROP TOOL</h1>
+  <label style="background:#111;color:#e5e5e5;border:1px solid #333;padding:7px 12px;border-radius:8px;font-weight:700;cursor:pointer">Load frame…<input type="file" id="frameFile" accept="image/*" style="display:none"></label>
+  <div class="crop" id="cropStr">crop=…</div>
+  <button onclick="copyCrop()">Copy crop string</button>
+  <label style="margin:0;color:#aaa"><input type="checkbox" id="lockSquare" checked> lock square</label>
+</header>
+<div class="wrap">
+  <div id="stage">
+    <img id="frame" alt="Load a reference frame (a still exported from your source video)">
+    <div id="box"><div class="h br"></div></div>
+  </div>
+  <div class="side">
+    <div class="prev">
+      <div class="bar t">headline bumper</div>
+      <div class="sq"><canvas id="pcv" width="270" height="270"></canvas></div>
+      <div class="bar b">caption + watermark</div>
+    </div>
+    <div class="row">
+      <div><label>X (src px)</label><input type="number" id="nx"></div>
+      <div><label>Y (src px)</label><input type="number" id="ny"></div>
+      <div><label>Side (src px)</label><input type="number" id="ns"></div>
+    </div>
+    <div class="hint">
+      Drag inside the box to move it, drag the green corner to resize.<br>
+      Arrow keys nudge 1px (<kbd>Shift</kbd>=10). <kbd>+</kbd>/<kbd>-</kbd> resize.<br>
+      Frame smaller viewer than source — coords shown are true source pixels.<br>
+      The preview on the right is exactly what the square will show, in the 9:16 layout.<br>
+      When it looks right, hit <b>Copy crop string</b> and paste it back to me.
+    </div>
+  </div>
+</div>
+<script>
+const SRC_W=1920, SRC_H=1080;
+const img=document.getElementById('frame'), box=document.getElementById('box'), stage=document.getElementById('stage');
+const pcv=document.getElementById('pcv'), pctx=pcv.getContext('2d');
+const nx=document.getElementById('nx'), ny=document.getElementById('ny'), ns=document.getElementById('ns');
+let S={x:44,y:664,s:392}; // start near the known inset
+function scale(){return img.clientWidth/SRC_W;}
+function clamp(){
+  const sq=document.getElementById('lockSquare').checked;
+  S.s=Math.max(60,Math.round(S.s));
+  if(sq){ S.s=Math.min(S.s,SRC_W,SRC_H); }
+  S.x=Math.max(0,Math.min(S.x,SRC_W-S.s));
+  S.y=Math.max(0,Math.min(S.y,SRC_H-S.s));
+  S.x=Math.round(S.x);S.y=Math.round(S.y);
+}
+function draw(){
+  clamp();
+  const k=scale();
+  box.style.left=(S.x*k)+'px'; box.style.top=(S.y*k)+'px';
+  box.style.width=(S.s*k)+'px'; box.style.height=(S.s*k)+'px';
+  const side=S.s-(S.s%2);
+  document.getElementById('cropStr').textContent=`crop=${side}:${side}:${S.x}:${S.y}`;
+  nx.value=S.x;ny.value=S.y;ns.value=S.s;
+  // preview: draw cropped region into 270x270
+  pctx.clearRect(0,0,270,270);
+  pctx.drawImage(img, S.x, S.y, S.s, S.s, 0,0,270,270);
+}
+img.onload=draw; if(img.complete)draw();
+window.addEventListener('resize',draw);
+// drag move / resize
+let mode=null,start=null;
+function pt(e){const r=stage.getBoundingClientRect();const cx=(e.touches?e.touches[0].clientX:e.clientX)-r.left;const cy=(e.touches?e.touches[0].clientY:e.clientY)-r.top;return {x:cx/scale(),y:cy/scale()};}
+box.addEventListener('pointerdown',e=>{e.preventDefault();mode=e.target.classList.contains('br')?'resize':'move';start={m:pt(e),x:S.x,y:S.y,s:S.s};box.setPointerCapture(e.pointerId);});
+box.addEventListener('pointermove',e=>{
+  if(!mode)return;const p=pt(e);const dx=p.x-start.m.x,dy=p.y-start.m.y;
+  if(mode==='move'){S.x=start.x+dx;S.y=start.y+dy;}
+  else{const sq=document.getElementById('lockSquare').checked; if(sq){S.s=start.s+Math.max(dx,dy);}else{S.s=start.s+dx;}}
+  draw();
+});
+box.addEventListener('pointerup',()=>mode=null);
+// draw a fresh box by dragging on empty stage
+stage.addEventListener('pointerdown',e=>{ if(e.target!==img)return; const p=pt(e); S.x=p.x;S.y=p.y;S.s=60; mode='resize'; start={m:p,x:S.x,y:S.y,s:S.s}; draw(); });
+// number inputs
+[nx,ny,ns].forEach((el,i)=>el.addEventListener('input',()=>{S.x=+nx.value;S.y=+ny.value;S.s=+ns.value;draw();}));
+// keyboard
+window.addEventListener('keydown',e=>{
+  const step=e.shiftKey?10:1;let u=true;
+  if(e.key==='ArrowLeft')S.x-=step;else if(e.key==='ArrowRight')S.x+=step;
+  else if(e.key==='ArrowUp')S.y-=step;else if(e.key==='ArrowDown')S.y+=step;
+  else if(e.key==='+'||e.key==='=')S.s+=step;else if(e.key==='-')S.s-=step;else u=false;
+  if(u){e.preventDefault();draw();}
+});
+function copyCrop(){navigator.clipboard.writeText(document.getElementById('cropStr').textContent);}
+// load any reference frame from disk (export one with: ffmpeg -ss <t> -i src.mp4 -frames:v 1 frame.png)
+document.getElementById('frameFile').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f)return; img.src=URL.createObjectURL(f);
+});
+// or pass ?frame=<url>
+const q=new URLSearchParams(location.search).get('frame'); if(q) img.src=q;
+</script></body></html>

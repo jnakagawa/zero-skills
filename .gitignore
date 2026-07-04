@@ -1,0 +1,4 @@
+work/
+out/
+*.wav
+__pycache__/
